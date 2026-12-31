@@ -2,6 +2,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withNodeSourceId } from "@subboost/core/subscription/node-source-state";
+import { prepareSourceParsedNodes } from "@subboost/core/subscription/source-node-refresh";
 import type { ParsedNode } from "@subboost/core/types/node";
 
 const mocks = vi.hoisted(() => ({
@@ -11,7 +12,8 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
-vi.mock("lucide-react", () => ({
+vi.mock("lucide-react", async (importOriginal) => ({
+  ...await importOriginal<typeof import("lucide-react")>(),
   Plus: () => React.createElement("span", null, "plus-icon"),
   RotateCcw: () => React.createElement("span", null, "restore-icon"),
   X: () => React.createElement("span", null, "x-icon"),
@@ -188,6 +190,19 @@ describe("ProxyGroupAdvancedPanel", () => {
     expect(html).not.toContain("Japan Source");
   });
 
+  it("shows tagged account entries only for the main selector", () => {
+    mocks.store.nodes = prepareSourceParsedNodes([node("🇭🇰 剩余流量：1 GB"), node("HK 01")], { currentTag: "s1" });
+    const renderGroup = (id: string, name: string) => renderToStaticMarkup(
+      React.createElement(ProxyGroupAdvancedPanel, {
+        target: { kind: "module", id, name },
+        advanced: {}, onChange: vi.fn(), rulesCount: 0, rulesContent: null,
+      }),
+    );
+    expect(renderGroup("auto", "⚡ Auto")).toContain("[s1]HK 01");
+    expect(renderGroup("auto", "⚡ Auto")).not.toContain("剩余流量");
+    expect(renderGroup("select", "🚀 节点选择")).toContain("[s1]🇭🇰 剩余流量：1 GB");
+  });
+
   it("renders empty states without generated members or source matches", () => {
     mocks.store = {
       ...mocks.store,
@@ -247,8 +262,8 @@ describe("ProxyGroupAdvancedPanel", () => {
     );
 
     expect(html).toContain("#1 订阅链接");
-    expect(html).toContain("#2 YAML 配置");
-    expect(html).toContain("#3 节点链接");
+    expect(html).toContain("#2 粘贴节点");
+    expect(html).toContain("#3 粘贴节点");
     expect(html).toContain("暂无已启用成员");
   });
 

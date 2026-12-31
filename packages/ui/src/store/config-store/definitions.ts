@@ -48,6 +48,13 @@ export type ConfigHistoryEntry =
       nodeNameFilter: NodeNameFilterConfig;
     };
 
+export type DeletedNodeMembership = {
+  kind: "module" | "custom";
+  id: string;
+  field: "extraMembers" | "excludedMembers" | "memberOrder";
+  index: number;
+};
+
 // 预设的中转组名称
 export const PRESET_RELAY_NAMES = [
   "🇺🇸 美国中转",
@@ -62,6 +69,7 @@ export const PRESET_RELAY_NAMES = [
 export type SourceType = "url" | "yaml" | "nodes";
 
 export interface SubscriptionSource {
+  formNodeSource?: true;
   id: string;
   type: SourceType;
   content: string;
@@ -178,6 +186,7 @@ export interface ConfigState {
     listenerPort?: number;
     dialerRelayGroupIds?: string[];
     dialerTargetGroupIds?: string[];
+    groupMemberships?: DeletedNodeMembership[];
   }>;
   parseErrors: string[];
   isLoading: boolean;
@@ -341,7 +350,7 @@ export interface ConfigActions {
   pushHistory: () => void;
 
   // 应用模板配置
-  applyTemplateConfig: (config: SubBoostTemplateConfig) => void;
+  applyTemplateConfig: (config: SubBoostTemplateConfig, templateId?: string) => void;
 
   // 分流代理组名称覆盖
   setProxyGroupNameOverride: (moduleId: string, displayName: string) => void;
@@ -368,7 +377,6 @@ export const initialState: ConfigState = {
   sources: [
     { id: "1", type: "url", content: "" },
     { id: "2", type: "yaml", content: "" },
-    { id: "3", type: "nodes", content: "" },
   ],
   // 默认选择“精简版”模板
   template: "minimal",

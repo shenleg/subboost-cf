@@ -58,7 +58,8 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-vi.mock("lucide-react", () => ({
+vi.mock("lucide-react", async (importOriginal) => ({
+  ...await importOriginal<typeof import("lucide-react")>(),
   ChevronDown: () => null,
   ChevronRight: () => null,
   Pencil: () => null,
@@ -352,12 +353,12 @@ describe("ProxyGroupsCategories", () => {
   });
 
   it("renames modules and adds rules to custom groups with duplicate guards", () => {
-    const { setters } = renderCategories({ 0: new Set(["core"]), 1: "auto", 2: "Custom" });
+    const { setters } = renderCategories({ 0: new Set(["core"]), 1: "auto", 2: { emoji: "", name: "Custom" } });
     const card = mocks.captures.moduleCards[0];
 
     card.onStartEditing();
     expect(setters[1]).toHaveBeenCalledWith("auto");
-    expect(setters[2]).toHaveBeenCalledWith("Auto Override");
+    expect(setters[2]).toHaveBeenCalledWith({ emoji: "🧩", name: "Auto Override" });
 
     card.onCommitEditing();
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "代理组名称已存在，请换一个名称。", variant: "warning" }));
@@ -365,15 +366,15 @@ describe("ProxyGroupsCategories", () => {
     card.onCancelEditing();
     expect(setters[1]).toHaveBeenCalledWith(null);
 
-    renderCategories({ 0: new Set(["core"]), 1: "auto", 2: "" });
+    renderCategories({ 0: new Set(["core"]), 1: "auto", 2: null });
     mocks.captures.moduleCards[0].onCommitEditing();
     expect(mocks.store.clearProxyGroupNameOverride).toHaveBeenCalledWith("auto");
 
-    renderCategories({ 0: new Set(["core"]), 1: "auto", 2: "Auto" });
+    renderCategories({ 0: new Set(["core"]), 1: "auto", 2: { emoji: "", name: "Auto" } });
     mocks.captures.moduleCards[0].onCommitEditing();
     expect(mocks.store.clearProxyGroupNameOverride).toHaveBeenCalledWith("auto");
 
-    renderCategories({ 0: new Set(["core"]), 1: "auto", 2: "Unique" });
+    renderCategories({ 0: new Set(["core"]), 1: "auto", 2: { emoji: "", name: "Unique" } });
     mocks.captures.moduleCards[0].onCommitEditing();
     expect(mocks.store.setProxyGroupNameOverride).toHaveBeenCalledWith("auto", "Unique");
 
@@ -420,7 +421,7 @@ describe("ProxyGroupsCategories", () => {
       "module:auto:moved-rule": { target: "Fallback" },
       bad: { target: "Fallback" },
     };
-    mocks.store.proxyGroupAdvanced = { auto: { groupType: "select", strategy: "round-robin" } };
+    mocks.store.proxyGroupAdvanced = { auto: { groupType: "select", strategy: "round-robin", hidden: true } };
     vi.mocked(generateProxyGroups).mockReturnValueOnce([
       { name: "Auto Override", type: "select", proxies: ["US", "DIRECT"] },
     ] as never);
@@ -443,8 +444,10 @@ describe("ProxyGroupsCategories", () => {
     renderCategories({ 0: new Set(["core"]), 4: "auto" });
     const settingsDialog = mocks.captures.settingsDialogs[0];
     expect(settingsDialog.groupName).toBe("Auto Override");
-    settingsDialog.onSave({ groupType: "load-balance", strategy: "round-robin", listener: null });
+    expect(settingsDialog.hidden).toBe(true);
+    settingsDialog.onSave({ groupType: "load-balance", strategy: "round-robin", listener: null, hidden: false });
     expect(mocks.store.updateProxyGroupAdvanced).toHaveBeenCalledWith("auto", {
+      hidden: false,
       groupType: "load-balance",
       strategy: "round-robin",
     });

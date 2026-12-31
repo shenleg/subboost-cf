@@ -42,7 +42,8 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-vi.mock("lucide-react", () => ({
+vi.mock("lucide-react", async (importOriginal) => ({
+  ...await importOriginal<typeof import("lucide-react")>(),
   Check: () => null,
   ChevronDown: () => null,
   ChevronRight: () => null,
@@ -261,27 +262,32 @@ describe("ProxyGroupsCustomGroupsPanel", () => {
   });
 
   it("renames, removes, and changes existing group type", () => {
-    const { setters } = renderPanel({ 0: new Set(["custom-1"]), 3: "custom-1", 4: "🧩 Renamed", 5: "" });
+    const { setters } = renderPanel({ 0: new Set(["custom-1"]), 3: "custom-1", 4: { emoji: "1️⃣", name: "Renamed " }, 5: "" });
 
     const renameInput = mocks.captures.inputs.find((props: any) => props.autoFocus);
-    renameInput.onChange({ target: { value: "Typed Rename" } });
-    expect(setters[4]).toHaveBeenCalledWith("🧩 Typed Rename");
-    renameInput.onKeyDown({ key: "Enter" });
+    expect(renameInput.value).toBe("Renamed ");
+    renameInput.onChange({ target: { value: "测试名称" } });
+    expect(setters[4]).toHaveBeenCalledWith({ emoji: "1️⃣", name: "测试名称" });
+    renameInput.onKeyDown({ key: "Enter", nativeEvent: { isComposing: false } });
     expect(mocks.store.updateCustomProxyGroup).toHaveBeenCalledWith("custom-1", {
-      name: "🧩 Renamed",
-      emoji: "🧩",
+      name: "1️⃣ Renamed",
+      emoji: "1️⃣",
       description: "",
     });
-    renameInput.onKeyDown({ key: "Escape" });
+    renameInput.onKeyDown({ key: "Escape", nativeEvent: { isComposing: false } });
     expect(setters[3]).toHaveBeenCalledWith(null);
 
+    mocks.store.customProxyGroups = [{ ...customGroup, advanced: { hidden: true, includeRegex: "Fast" } }];
     renderPanel({ 0: new Set(["custom-1"]), 6: "custom-1" });
+    expect(mocks.captures.settingsDialogs[0].hidden).toBe(true);
     mocks.captures.settingsDialogs[0].onSave({
+      hidden: false,
       groupType: "load-balance",
       strategy: "round-robin",
       listener: null,
     });
     expect(mocks.store.updateCustomProxyGroup).toHaveBeenCalledWith("custom-1", {
+      advanced: { hidden: false, includeRegex: "Fast" },
       groupType: "load-balance",
       strategy: "round-robin",
     });
@@ -426,10 +432,10 @@ describe("ProxyGroupsCustomGroupsPanel", () => {
 
   it("covers custom group edit controls and duplicate rename guard", () => {
     mocks.store.customProxyGroups = [customGroup, { ...targetGroup, name: "🧩 Target" }];
-    const { setters } = renderPanel({ 0: new Set(["custom-1"]), 3: "custom-1", 4: "🧩 Target", 5: "" });
+    const { setters } = renderPanel({ 0: new Set(["custom-1"]), 3: "custom-1", 4: { emoji: "🧩", name: "Target" }, 5: "" });
 
     const renameInput = mocks.captures.inputs.find((props: any) => props.autoFocus);
-    renameInput.onKeyDown({ key: "Enter" });
+    renameInput.onKeyDown({ key: "Enter", nativeEvent: { isComposing: false } });
     expect(mocks.toast).toHaveBeenCalledWith(
       expect.objectContaining({ title: "代理组名称已存在，请换一个名称。", variant: "warning" })
     );
@@ -440,7 +446,7 @@ describe("ProxyGroupsCustomGroupsPanel", () => {
 
     mocks.captures.buttons.find((props: any) => props.title === "取消").onClick();
     expect(setters[3]).toHaveBeenCalledWith(null);
-    expect(setters[4]).toHaveBeenCalledWith("");
+    expect(setters[4]).toHaveBeenCalledWith(null);
     expect(setters[5]).toHaveBeenCalledWith("");
 
     renderPanel({ 0: new Set(["custom-1"]) });
@@ -449,7 +455,7 @@ describe("ProxyGroupsCustomGroupsPanel", () => {
     renameButton.onClick({ stopPropagation: stopRenameClick });
     expect(stopRenameClick).toHaveBeenCalled();
     expect(stateMock.setters[3]).toHaveBeenCalledWith("custom-1");
-    expect(stateMock.setters[4]).toHaveBeenCalledWith("🧩 Custom");
+    expect(stateMock.setters[4]).toHaveBeenCalledWith({ emoji: "🧩", name: "Custom" });
     expect(stateMock.setters[5]).toHaveBeenCalledWith("");
 
     const settingsButton = mocks.captures.buttons.find(
@@ -461,7 +467,7 @@ describe("ProxyGroupsCustomGroupsPanel", () => {
     expect(stateMock.setters[6]).toHaveBeenCalledWith("custom-1");
 
     renderPanel({ 0: new Set(["custom-1"]), 6: "custom-1" });
-    mocks.captures.settingsDialogs[0].onSave({ groupType: "select", listener: null });
+    mocks.captures.settingsDialogs[0].onSave({ groupType: "select", listener: null, hidden: false });
     expect(mocks.store.updateCustomProxyGroup).toHaveBeenCalledWith("custom-1", {
       groupType: "select",
       strategy: undefined,
@@ -472,7 +478,7 @@ describe("ProxyGroupsCustomGroupsPanel", () => {
     renderPanel({ 0: new Set(["custom-1"]), 3: "custom-1", 4: "   ", 5: "desc" });
 
     const renameInput = mocks.captures.inputs.find((props: any) => props.autoFocus);
-    renameInput.onKeyDown({ key: "Enter" });
+    renameInput.onKeyDown({ key: "Enter", nativeEvent: { isComposing: false } });
 
     expect(mocks.store.updateCustomProxyGroup).not.toHaveBeenCalled();
     expect(mocks.toast).not.toHaveBeenCalled();

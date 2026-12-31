@@ -102,6 +102,59 @@ it("订阅 CRUD 返回当前站点链接、保留未提交字段并替换配置"
   expect((await fixture.request(path, { headers })).status).toBe(404);
 });
 
+/** 表单源复用共享 YAML 格式；保存、读取和刷新都要保留识别标记。 */
+it("持久化表单节点来源并在手动刷新后保留配置及公开 YAML", async () => {
+  await using fixture = await createWorkerFixture({ bindings: { ENCRYPTION_KEY: "subscription-test" } });
+  const headers = await adminHeaders(fixture.request);
+  const formNode = { name: "Manual SOCKS5", type: "socks5", server: "manual.example", port: 1080 };
+  const source = { id: "manual", type: "yaml", formNodeSource: true,
+    content: "proxies:\n  - {name: Manual SOCKS5, type: socks5, server: manual.example, port: 1080}" };
+  const { id, subscriptionUrl } = await createSubscription(fixture.request, headers, { config: { sources: [source] }, nodes: [formNode] });
+  const detail = () => fixture.request(`${root}/${id}`, { headers });
+  await expect((await detail()).json()).resolves.toMatchObject({ subscription: { config: { sources: [source] }, nodes: [formNode] } });
+  const refreshed = await fixture.request(`${root}/${id}/refresh`, { method: "POST", headers });
+  expect(refreshed.status).toBe(200);
+  await expect((await detail()).json()).resolves.toMatchObject({ subscription: { config: { sources: [source] }, nodes: [formNode] } });
+  const download = await fixture.request(subscriptionUrl);
+  expect(download.status).toBe(200);
+  await expect(download.text()).resolves.toContain("server: manual.example");
+});
+
+/** 副本复制业务快照而不是存储身份；不会在复制时刷新或复制旧状态。 */
+it("仅管理员能复制自己的订阅，副本保留内容但拥有独立 ID 和公开令牌", async () => {
+  await using fixture = await createWorkerFixture({ bindings: { ENCRYPTION_KEY: "subscription-test", now: () => 1_000_000 } });
+  const headers = await adminHeaders(fixture.request);
+  const config = { rules: ["MATCH,DIRECT"], sources: [{ id: "saved", type: "yaml", formNodeSource: true, content: "proxies: []" }] };
+  const urls = ["https://source.example/nodes"];
+  const subscriptionInfo = { upload: 1, download: 2, total: 10 };
+  const source = await createSubscription(fixture.request, headers, { config, urls, subscriptionInfo, autoUpdateInterval: 360 });
+  await fixture.db.prepare("UPDATE Subscription SET lastUpdatedAt = ?, isPrimary = 1 WHERE id = ?").bind(900_000, source.id).run();
+  await fixture.db.prepare(`INSERT INTO SubscriptionAutoUpdateState (subscriptionId, externalFailureCount, createdAt, updatedAt)
+    VALUES (?, 2, ?, ?)`).bind(source.id, 900_000, 900_000).run();
+  const duplicate = (id: string, requestHeaders?: HeadersInit) =>
+    fixture.request(`${root}?duplicate=${encodeURIComponent(id)}`, { method: "POST", headers: requestHeaders });
+  expect((await duplicate(source.id)).status).toBe(401);
+  const notFound = await duplicate("unknown", headers);
+  expect(notFound.status).toBe(404);
+  await expect(notFound.json()).resolves.toMatchObject({ code: "NOT_FOUND" });
+  const result = await duplicate(source.id, headers);
+  expect(result.status).toBe(201);
+  expect(result.headers.get("Cache-Control")).toBe("no-store");
+  const { subscription: copy } = await result.json() as { subscription: typeof source };
+  expect(copy.id).not.toBe(source.id);
+  expect(copy.token).not.toBe(source.token);
+  expect(copy.subscriptionUrl).not.toBe(source.subscriptionUrl);
+  const detail = await fixture.request(`${root}/${copy.id}`, { headers });
+  await expect(detail.json()).resolves.toMatchObject({ subscription: {
+    name: "Example 副本", urls, nodes: [node], config, subscriptionInfo, autoUpdateInterval: 360,
+    isPrimary: false, lastUpdatedAt: null, autoUpdateState: { externalFailureCount: 0, lastAttemptedAt: null },
+  } });
+  expect((await fixture.request(copy.subscriptionUrl)).status).toBe(200);
+  await fixture.request(`${root}/${source.id}`, { method: "DELETE", headers });
+  expect((await fixture.request(source.subscriptionUrl)).status).toBe(404);
+  expect((await fixture.request(copy.subscriptionUrl)).status).toBe(200);
+});
+
 /** 验证客户端免登录获取配置与令牌失效。 */
 it("用公开令牌免登录下载 YAML 和 Clash 流量头，删除即失效", async () => {
   await using fixture = await createWorkerFixture({ bindings: { ENCRYPTION_KEY: "subscription-test" } });
@@ -169,6 +222,38 @@ it("手动刷新发布新节点与流量数据，来源全失败时保留缓存"
   const yaml = await fixture.request(subscriptionUrl);
   expect(yaml.headers.get("Subscription-Userinfo")).toBe("upload=10240; download=20480; total=1048576");
   expect(await yaml.text()).toContain("fresh.example");
+});
+
+/** #16：普通源由导入器补取一次；仅配置流量 UA 的代理提供者只回源 HEAD。 */
+it("手动刷新不重复补取流量，并从代理提供者的原 URL 读取流量", async () => {
+  const calls: Array<{ path: string; method: string | undefined; agent: string | null }> = [];
+  await using fixture = await createWorkerFixture({ bindings: {
+    ENCRYPTION_KEY: "subscription-test",
+    fetch: async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      calls.push({ path, method: init?.method, agent: new Headers(init?.headers).get("User-Agent") });
+      if (path === "/nodes") {
+        return new Response("ss://YWVzLTEyOC1nY206cGFzcw@fresh.example:443#Fresh");
+      }
+      return new Response(null, { headers: {
+        "subscription-userinfo": path === "/info" ? "upload=10240; download=20480; total=102400" : "upload=1024; download=2048; total=10240",
+      } });
+    },
+  } });
+  const headers = await adminHeaders(fixture.request);
+  const { id, subscriptionUrl } = await createSubscription(fixture.request, headers, { config: { sources: [
+    { id: "nodes", type: "url", content: "https://source.example/nodes", userinfoUrl: "https://source.example/info" },
+    { id: "provider", type: "url", content: "https://source.example/provider", useProxyProviders: true, userinfoUserAgent: "provider-agent" },
+  ] } });
+  const refresh = await fixture.request(`${root}/${id}/refresh`, { method: "POST", headers });
+  expect(refresh.status).toBe(200);
+  expect(calls.filter(call => call.path === "/info").map(call => call.method)).toEqual(["HEAD"]);
+  expect(calls.filter(call => call.path === "/provider")).toEqual([
+    { path: "/provider", method: "HEAD", agent: "provider-agent" },
+  ]);
+  const yaml = await fixture.request(subscriptionUrl);
+  expect(yaml.status).toBe(200);
+  expect(yaml.headers.get("Subscription-Userinfo")).toBe("upload=11264; download=22528; total=112640");
 });
 
 /** 生成前的配置校验仍在刷新提交前执行，失败不覆盖旧快照。 */

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Plus, X } from "lucide-react";
+import { getSourceTypeLabel } from "@subboost/ui/product/converter/source-type-info";
 import { Badge } from "@subboost/ui/components/ui/badge";
 import { Button } from "@subboost/ui/components/ui/button";
 import { ChoiceChip, ChoiceGroup } from "@subboost/ui/components/ui/choice-group";
@@ -16,7 +17,7 @@ import { REGION_PRESETS } from "@subboost/core/proxy-group-advanced";
 import { getProxyGroupMemberKey } from "@subboost/core/proxy-group-targets";
 import { resolveNodeNameFilter } from "@subboost/core/subscription/node-name-filter";
 import { getNodeSourceIds } from "@subboost/core/subscription/node-source-state";
-import { isSubscriptionInfoNodeName } from "@subboost/core/subscription/info-node-name";
+import { isSubscriptionInfoNode } from "@subboost/core/subscription/info-node-name";
 import type {
   CustomProxyGroup,
   NodeRegion,
@@ -192,9 +193,10 @@ export function ProxyGroupAdvancedPanel({
     );
   }, [customProxyGroups, target.id, target.kind]);
 
+  const mainSelector = target.kind === "module" && target.id === "select" && (advanced.groupType ?? "select") === "select";
   const activeNodes = React.useMemo(
-    () => effectiveNodes.filter((node) => !isSubscriptionInfoNodeName(node.name)),
-    [effectiveNodes],
+    () => mainSelector ? effectiveNodes : effectiveNodes.filter((node) => !isSubscriptionInfoNode(node)),
+    [effectiveNodes, mainSelector],
   );
   const moduleNames = React.useMemo(
     () =>
@@ -324,7 +326,7 @@ export function ProxyGroupAdvancedPanel({
       .filter((source) => sourceIdsInNodes.has(source.id))
       .map((source, index) => ({
         id: source.id,
-        label: source.tag?.trim() || source.lastParsedTag?.trim() || `#${index + 1} ${source.type === "url" ? "订阅链接" : source.type === "yaml" ? "YAML 配置" : "节点链接"}`,
+        label: source.tag?.trim() || source.lastParsedTag?.trim() || `#${index + 1} ${getSourceTypeLabel(source)}`,
       }));
   }, [activeNodes, sources]);
 

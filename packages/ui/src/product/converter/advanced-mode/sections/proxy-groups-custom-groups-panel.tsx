@@ -69,6 +69,7 @@ export function ProxyGroupsCustomGroupsPanel({
     mixedPort,
     listenerPorts = {},
     generatedYaml,
+    nodes,
   } = useConfigStore();
 
   const [expandedCustomGroups, setExpandedCustomGroups] = React.useState<Set<string>>(new Set());
@@ -78,12 +79,12 @@ export function ProxyGroupsCustomGroupsPanel({
   }));
   const [newCustomGroupDescription, setNewCustomGroupDescription] = React.useState("");
   const [editingCustomGroupId, setEditingCustomGroupId] = React.useState<string | null>(null);
-  const [editingCustomGroupName, setEditingCustomGroupName] = React.useState("");
+  const [editingCustomGroupName, setEditingCustomGroupName] = React.useState<ProxyGroupNameDraft | null>(null);
   const [editingCustomGroupDescription, setEditingCustomGroupDescription] = React.useState("");
   // 注意：新增 useState 追加在末尾，保持既有测试的 setter 索引稳定
   const [settingsGroupId, setSettingsGroupId] = React.useState<string | null>(null);
   const interactions = useProductInteractionAdapter();
-  const policyContext = React.useMemo(() => getGeneratedPolicyTargetContext(generatedYaml), [generatedYaml]);
+  const policyContext = React.useMemo(() => getGeneratedPolicyTargetContext(generatedYaml, nodes), [generatedYaml, nodes]);
   const literalTargetNames = React.useMemo(() => [
     ...customProxyGroups.map((group) => group.name), ...(policyContext?.availablePolicyTargets || []),
   ], [customProxyGroups, policyContext]);
@@ -292,7 +293,8 @@ export function ProxyGroupsCustomGroupsPanel({
             };
 
             const commitCustomRename = () => {
-              const draft = parseProxyGroupNameDraft(editingCustomGroupName, group.emoji || "🧩");
+              const draft = editingCustomGroupName;
+              if (!draft) return;
               const nextFull = buildProxyGroupName(draft);
               if (!nextFull) return;
               const emoji = draft.emoji.trim();
@@ -312,7 +314,7 @@ export function ProxyGroupsCustomGroupsPanel({
                 description: editingCustomGroupDescription,
               });
               setEditingCustomGroupId(null);
-              setEditingCustomGroupName("");
+              setEditingCustomGroupName(null);
               setEditingCustomGroupDescription("");
             };
 
@@ -432,12 +434,12 @@ export function ProxyGroupsCustomGroupsPanel({
                 onChangeEditingDescription={setEditingCustomGroupDescription}
                 onStartEditing={() => {
                   setEditingCustomGroupId(group.id);
-                  setEditingCustomGroupName(group.name);
+                  setEditingCustomGroupName(parseProxyGroupNameDraft(group.name, cardModule.emoji));
                   setEditingCustomGroupDescription(group.description ?? "");
                 }}
                 onCancelEditing={() => {
                   setEditingCustomGroupId(null);
-                  setEditingCustomGroupName("");
+                  setEditingCustomGroupName(null);
                   setEditingCustomGroupDescription("");
                 }}
                 onCommitEditing={commitCustomRename}
@@ -544,12 +546,16 @@ export function ProxyGroupsCustomGroupsPanel({
             groupType={settingsGroup.groupType}
             strategy={settingsGroup.strategy}
             testUrl={settingsGroup.advanced?.testUrl}
+            hidden={settingsGroup.advanced?.hidden}
             listenerTarget={target}
             listenerBinding={findGroupListenerBinding(groupListeners, target)}
             conflictState={listenerConflictState}
-            onSave={({ groupType, strategy, listener, testUrl }) => {
+            onSave={({ groupType, strategy, listener, testUrl, hidden }) => {
+              const advanced = settingsGroup.advanced;
               updateCustomProxyGroup(settingsGroup.id, {
-                ...(testUrl !== settingsGroup.advanced?.testUrl ? { advanced: { ...settingsGroup.advanced, testUrl } } : {}),
+                ...(testUrl !== advanced?.testUrl || hidden !== (advanced?.hidden === true)
+                  ? { advanced: { ...advanced, testUrl, hidden } }
+                  : {}),
                 groupType: groupType as ProxyGroupGroupType,
                 ...(groupType === "load-balance"
                   ? { strategy: strategy ?? settingsGroup.strategy ?? DEFAULT_LOAD_BALANCE_STRATEGY }
